@@ -9,6 +9,9 @@
 #      By default it resolves the NEWEST release (including pre-releases).
 #      - BINARIC_REPO    (default: lpreimesberger/Binaric)
 #      - BINARIC_RELEASE (optional: pin to a specific tag, e.g. 0.1+4)
+#
+# GitHub API calls use GITHUB_TOKEN when present (GitHub Actions) to avoid the
+# shared-IP rate limit on unauthenticated requests.
 set -eu
 
 if command -v binaric >/dev/null 2>&1; then
@@ -30,6 +33,17 @@ detect_target() {
   esac
 }
 
+api_releases() {
+  # Print the newest release JSON (including pre-releases) for $1.
+  repo="$1"
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+      "https://api.github.com/repos/${repo}/releases?per_page=1"
+  else
+    curl -fsSL "https://api.github.com/repos/${repo}/releases?per_page=1"
+  fi
+}
+
 install_from_release() {
   repo="${BINARIC_REPO:-lpreimesberger/Binaric}"
   release="${BINARIC_RELEASE:-}"
@@ -40,8 +54,7 @@ install_from_release() {
     url="https://github.com/${repo}/releases/download/${release}/${asset}"
   else
     echo "resolving newest release (incl. pre-releases) of ${repo}"
-    url="$(curl -fsSL "https://api.github.com/repos/${repo}/releases?per_page=1" \
-      | python3 -c '
+    url="$(api_releases "$repo" | python3 -c '
 import json, sys
 want = sys.argv[1]
 for rel in json.load(sys.stdin):

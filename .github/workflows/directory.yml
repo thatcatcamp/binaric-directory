@@ -33,6 +33,7 @@ jobs:
         env:
           BINARIC_INSTALL_URL: ${{ vars.BINARIC_INSTALL_URL }}
           BINARIC_INSTALL_PIP: ${{ vars.BINARIC_INSTALL_PIP }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
@@ -60,6 +61,7 @@ jobs:
         env:
           BINARIC_INSTALL_URL: ${{ vars.BINARIC_INSTALL_URL }}
           BINARIC_INSTALL_PIP: ${{ vars.BINARIC_INSTALL_PIP }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Crawl, verify, and generate docs/
         # Continue past a single flaky mirror; failures are recorded in the
