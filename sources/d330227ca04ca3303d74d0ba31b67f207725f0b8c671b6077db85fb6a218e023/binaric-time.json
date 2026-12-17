@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-time",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-time/",
+  "description": "Pure-math time & calendar library: RFC 7231 IMF-fixdate formatting and proleptic Gregorian calendar math.",
+  "homepage": "https://github.com/lpreimesberger/binaric-time",
+  "keywords": ["time", "calendar", "date", "http-date"],
+  "license_policy": { "allow": ["MIT"], "deny": [] }
+}

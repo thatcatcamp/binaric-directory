@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-http",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-http/",
+  "description": "HTTP helpers and codecs: hex, base64, URL decode, crc32, query parsing, and JSON helpers.",
+  "homepage": "https://github.com/lpreimesberger/binaric-http",
+  "keywords": ["http", "codec", "json", "base64", "url", "crc32"],
+  "license_policy": { "allow": ["MIT"], "deny": [] }
+}
