@@ -1,0 +1,23 @@
+# Generated GitHub Pages output (rebuilt by scripts/crawl.py and CI)
+/docs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Binaric tooling (never commit private keys)
+*.bkey.json
+.binaric/
+dist/
+
+# Editor/OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Local agent tooling (machine-specific symlinks)
+.claude/

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Verified directory and web search portal for Binaric packages." />
+  <title>binaric-directory</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <div class="brand">
+        <span class="logo">⬡</span>
+        <h1>binaric<span class="dim">-directory</span></h1>
+      </div>
+      <p class="tagline">
+        A verified, incremental-mirror-friendly directory of signed Binaric packages.
+        Every entry below passed ML-DSA-87 signature and <code>.bnr</code> bundle verification.
+      </p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="toolbar" id="toolbar">
+      <input
+        id="search"
+        type="search"
+        placeholder="Search packages, authors, roots, licenses…"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Search packages"
+      />
+      <label class="filter">
+        <input id="filter-io" type="checkbox" />
+        <span>only effectful</span>
+      </label>
+      <span class="count" id="count" aria-live="polite"></span>
+    </section>
+
+    <section id="status" class="status" hidden></section>
+
+    <section id="results" class="results" aria-live="polite"></section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>
+      Trust is rooted in the committed <code>sources/</code> author &amp; catalog
+      public keys, not in any mirror. Rebuild with
+      <code>python3 scripts/crawl.py</code>.
+    </p>
+  </footer>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Package details">
+      <button class="modal-close" data-close aria-label="Close">&times;</button>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
