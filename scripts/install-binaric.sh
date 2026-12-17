@@ -6,8 +6,9 @@
 #   2. If BINARIC_INSTALL_URL is set, fetch and run that install script.
 #   3. If BINARIC_INSTALL_PIP is set, `pip install` that specifier.
 #   4. Otherwise, download the prebuilt GitHub release binary for this host.
+#      By default it resolves the NEWEST release (including pre-releases).
 #      - BINARIC_REPO    (default: lpreimesberger/Binaric)
-#      - BINARIC_RELEASE (default: latest)
+#      - BINARIC_RELEASE (optional: pin to a specific tag, e.g. 0.1+4)
 set -eu
 
 if command -v binaric >/dev/null 2>&1; then
@@ -31,10 +32,29 @@ detect_target() {
 
 install_from_release() {
   repo="${BINARIC_REPO:-lpreimesberger/Binaric}"
-  release="${BINARIC_RELEASE:-latest}"
+  release="${BINARIC_RELEASE:-}"
   target="$(detect_target)"
-  url="https://github.com/${repo}/releases/${release}/download/binaric-${target}.tar.gz"
-  echo "downloading binaric (${target}) from ${repo}@${release}"
+  asset="binaric-${target}.tar.gz"
+
+  if [ -n "$release" ]; then
+    url="https://github.com/${repo}/releases/download/${release}/${asset}"
+  else
+    echo "resolving newest release (incl. pre-releases) of ${repo}"
+    url="$(curl -fsSL "https://api.github.com/repos/${repo}/releases?per_page=1" \
+      | python3 -c '
+import json, sys
+want = sys.argv[1]
+for rel in json.load(sys.stdin):
+    for a in rel.get("assets", []):
+        if a.get("name") == want:
+            print(a["browser_download_url"])
+            raise SystemExit(0)
+raise SystemExit(1)
+' "$asset")"
+    [ -n "$url" ] || { echo "asset ${asset} not found in the newest release of ${repo}" >&2; exit 1; }
+  fi
+
+  echo "downloading ${asset}"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL "$url" -o "$tmp/binaric.tar.gz"
