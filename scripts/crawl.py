@@ -172,11 +172,18 @@ class Binaric:
         return proc
 
     def search(self, index_url: str, catalog_trust: str):
-        """Verify the mirror catalog signature and return the record listing."""
-        proc = self.run(
-            "pkg", "search", "--index", index_url,
-            "--trust", catalog_trust, "--json", check=True,
-        )
+        """Verify the mirror catalog signature and return the record listing.
+
+        ``pkg search`` caches per-catalog verdicts in a ``--store`` dir keyed by
+        ``snapshot_hash`` (which does not change when a catalog is re-signed).
+        Use a fresh store per call so a previously-untrusted verdict never
+        sticks and hides a now-valid catalog.
+        """
+        with tempfile.TemporaryDirectory(prefix="bnr-search-") as store:
+            proc = self.run(
+                "pkg", "search", "--index", index_url,
+                "--trust", catalog_trust, "--store", store, "--json", check=True,
+            )
         try:
             data = json.loads(proc.stdout)
         except json.JSONDecodeError as exc:
