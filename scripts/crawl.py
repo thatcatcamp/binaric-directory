@@ -834,10 +834,10 @@ def crawl(repo_root: str, out_dir: str | None, binaric: Binaric,
     report["catalogs"] = catalogs
 
     if not check_only and out_dir is not None:
-        build_docs(repo_root, out_dir, verified_records, report, generated_at)
+        index = build_docs(repo_root, out_dir, verified_records, report, generated_at)
         if verbose:
             print(
-                "[done] wrote %d packages to %s" % (len(report.get("catalogs", [])), out_dir),
+                "[done] wrote %d packages to %s" % (index.get("package_count", 0), out_dir),
                 file=sys.stderr,
             )
 

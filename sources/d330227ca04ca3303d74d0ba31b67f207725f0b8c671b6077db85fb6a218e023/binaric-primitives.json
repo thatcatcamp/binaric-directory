@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-primitives",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-primitives/",
+  "description": "Standard library of reusable Binaric primitives, split into pure and effectful bundles.",
+  "homepage": "https://github.com/lpreimesberger/binaric-primitives",
+  "keywords": ["primitives", "stdlib", "pure", "effectful"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-primitives-pure": {
+      "description": "Pure, effect-free primitives (strings, bytes, json, varints, endian I/O).",
+      "keywords": ["pure", "strings", "json", "varint"]
+    },
+    "binaric-primitives-effectful": {
+      "description": "Effectful primitives (hmac, sha256, file I/O, scheduled timeouts).",
+      "keywords": ["effectful", "crypto", "fs", "sched"]
+    }
+  }
+}
