@@ -75,8 +75,9 @@ by author.
 
 ## Local usage
 
-Requirements: Python 3.9+ and the `binaric` CLI on `PATH`
-([`scripts/install-binaric.sh`](scripts/install-binaric.sh) can help).
+Requirements: Python 3.9+ and the `binaric` CLI on `PATH`. Run
+`sh scripts/install-binaric.sh` to install it (downloads the prebuilt release
+binary by default).
 
 ```bash
 # Verify all sources and generate docs/ (exit 0 = all sources verified)
@@ -181,9 +182,10 @@ regenerated every crawl; the log is the durable record of record ingestion.
 ## GitHub Pages
 
 1. In the repository **Settings → Pages**, set *Source* to **GitHub Actions**.
-2. Set the repository variable `BINARIC_INSTALL_URL` (or `BINARIC_INSTALL_PIP`)
-   to how `binaric` should be installed on CI (see
-   [`scripts/install-binaric.sh`](scripts/install-binaric.sh)).
+2. By default CI downloads the prebuilt `binaric` release binary from
+   `lpreimesberger/Binaric` (see [`scripts/install-binaric.sh`](scripts/install-binaric.sh)).
+   Optionally set repository variables `BINARIC_REPO` / `BINARIC_RELEASE`
+   (release tag) or `BINARIC_INSTALL_URL` / `BINARIC_INSTALL_PIP` to override.
 3. Push to `main` (or let the scheduled workflow run). CI crawls, verifies,
    generates `docs/`, and deploys.
 

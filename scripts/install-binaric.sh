@@ -5,13 +5,52 @@
 #   1. If `binaric` is already on PATH, do nothing.
 #   2. If BINARIC_INSTALL_URL is set, fetch and run that install script.
 #   3. If BINARIC_INSTALL_PIP is set, `pip install` that specifier.
-#   4. Otherwise print instructions and exit 1.
+#   4. Otherwise, download the prebuilt GitHub release binary for this host.
+#      - BINARIC_REPO    (default: lpreimesberger/Binaric)
+#      - BINARIC_RELEASE (default: latest)
 set -eu
 
 if command -v binaric >/dev/null 2>&1; then
-  echo "binaric already installed: $(binaric --version 2>&1 | head -n 1)"
+  echo "binaric already installed: $(binaric version 2>&1 | head -n 1 || true)"
   exit 0
 fi
+
+detect_target() {
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) arch="x86_64" ;;
+    aarch64|arm64) arch="aarch64" ;;
+    *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
+  esac
+  case "$(uname -s)" in
+    Linux)  echo "${arch}-unknown-linux-gnu" ;;
+    Darwin) echo "${arch}-apple-darwin" ;;
+    *) echo "unsupported OS: $(uname -s)" >&2; exit 1 ;;
+  esac
+}
+
+install_from_release() {
+  repo="${BINARIC_REPO:-lpreimesberger/Binaric}"
+  release="${BINARIC_RELEASE:-latest}"
+  target="$(detect_target)"
+  url="https://github.com/${repo}/releases/${release}/download/binaric-${target}.tar.gz"
+  echo "downloading binaric (${target}) from ${repo}@${release}"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "$url" -o "$tmp/binaric.tar.gz"
+  tar -xzf "$tmp/binaric.tar.gz" -C "$tmp"
+  dir="${HOME}/.local/bin"
+  mkdir -p "$dir"
+  cp "$tmp/binaric" "$dir/binaric"
+  chmod +x "$dir/binaric"
+  if [ -n "${GITHUB_PATH:-}" ]; then
+    echo "$dir" >> "$GITHUB_PATH"   # GitHub Actions: make it available to later steps
+  else
+    echo "installed to $dir/binaric (ensure $dir is on your PATH)"
+    PATH="$dir:$PATH"
+    export PATH
+  fi
+}
 
 if [ -n "${BINARIC_INSTALL_URL:-}" ]; then
   echo "installing binaric from BINARIC_INSTALL_URL"
@@ -20,11 +59,8 @@ elif [ -n "${BINARIC_INSTALL_PIP:-}" ]; then
   echo "installing binaric via pip: $BINARIC_INSTALL_PIP"
   python3 -m pip install "$BINARIC_INSTALL_PIP"
 else
-  echo "binaric CLI not found." >&2
-  echo "Set BINARIC_INSTALL_URL (install-script URL) or BINARIC_INSTALL_PIP" >&2
-  echo "(pip specifier), or install binaric yourself and put it on PATH." >&2
-  exit 1
+  install_from_release
 fi
 
 command -v binaric >/dev/null 2>&1 || { echo "binaric install did not put binaric on PATH" >&2; exit 1; }
-binaric --version 2>&1 | head -n 1
+echo "binaric: $(binaric version 2>&1 | head -n 1 || true)"
