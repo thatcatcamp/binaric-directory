@@ -104,6 +104,30 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-raised);
 
 .site-footer { border-top: 1px solid var(--border); padding: 20px 20px 40px; color: var(--text-dim); font-size: 13px; }
 
+.crawl-report { margin: 0; }
+.crawl-report summary { cursor: pointer; font-weight: 600; user-select: none; }
+.crawl-report summary:hover { color: var(--accent); }
+.crawl-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.crawl-item {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
+}
+.crawl-item-fail { border-color: rgba(248, 113, 113, 0.45); }
+.badge {
+  font-size: 11px; font-family: var(--mono); font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+  border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+}
+.badge-ok { color: #06281d; background: var(--accent); }
+.badge-fail { color: #3b0d0d; background: var(--danger); }
+.crawl-source { font-family: var(--mono); font-size: 13px; color: var(--text); }
+a.crawl-source { color: var(--accent); text-decoration: none; }
+a.crawl-source:hover { text-decoration: underline; }
+.crawl-meta { font-size: 12px; color: var(--text-dim); }
+.crawl-error {
+  flex: 1 1 100%; font-family: var(--mono); font-size: 12px; color: var(--danger);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
 @media (max-width: 600px) {
   .count { margin-left: 0; }
   .modal-panel { padding: 18px; }

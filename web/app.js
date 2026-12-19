@@ -30,6 +30,45 @@
     statusEl.textContent = msg;
   }
 
+  // Render the crawl verification report: a badge per source mirror, plus the
+  // underlying error for any source that failed verification last crawl.
+  function crawlStatusHtml(crawl) {
+    if (!crawl) return "";
+    var failed = crawl.sources_failed || [];
+    var catalogs = crawl.catalogs || [];
+
+    var rows = catalogs.map(function (c) {
+      return (
+        '<li class="crawl-item">' +
+          '<span class="badge badge-ok">verified</span>' +
+          '<a class="crawl-source" href="' + esc(c.mirror_url || "") + '" target="_blank" rel="noopener">' + esc(c.repo_slug) + "</a>" +
+          '<span class="crawl-meta">' + esc(c.record_count) + " record" + (c.record_count === 1 ? "" : "s") + " · " + esc(fpShort(c.author_fp)) + "</span>" +
+        "</li>"
+      );
+    }).join("");
+
+    rows += failed.map(function (f) {
+      return (
+        '<li class="crawl-item crawl-item-fail">' +
+          '<span class="badge badge-fail">failed verification</span>' +
+          '<code class="crawl-source">' + esc(f.source) + "</code>" +
+          '<span class="crawl-error" title="' + esc(f.error) + '">' + esc(f.error) + "</span>" +
+        "</li>"
+      );
+    }).join("");
+
+    var summary = failed.length
+      ? "Warning: " + failed.length + " source(s) failed verification last crawl."
+      : "All " + (crawl.sources_verified || catalogs.length) + " source(s) verified.";
+
+    return (
+      '<details class="crawl-report"' + (failed.length ? " open" : "") + ">" +
+        "<summary>" + esc(summary) + "</summary>" +
+        '<ul class="crawl-list">' + rows + "</ul>" +
+      "</details>"
+    );
+  }
+
   function matches(pkg) {
     var q = state.query.trim().toLowerCase();
     if (state.filterEffectful) {
@@ -192,9 +231,9 @@
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (index) {
         state.packages = index.packages || [];
-        status(index.crawl && index.crawl.sources_failed && index.crawl.sources_failed.length
-          ? "Warning: " + index.crawl.sources_failed.length + " source(s) failed verification last crawl."
-          : "");
+        var report = crawlStatusHtml(index.crawl);
+        if (report) { statusEl.hidden = false; statusEl.innerHTML = report; }
+        else { statusEl.hidden = true; statusEl.innerHTML = ""; }
         render();
       })
       .catch(function (err) {
