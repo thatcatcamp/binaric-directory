@@ -69,6 +69,19 @@ jobs:
         # generated index and surfaced on the portal.
         run: python3 scripts/crawl.py --ignore-errors --verbose
 
+      - name: Add Topos viewer
+        # The portal links each package to the Topos graph browser; serve a
+        # tested static build of it as a sibling directory so ?graph= URLs
+        # resolve same-origin (no CORS). Latest release is always tested
+        # against the latest binaric, matching the CLI installed above.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p docs/topos
+          gh release download --repo lpreimesberger/topos --pattern 'build-*.tar.gz' --dir /tmp/topos
+          tar xzf /tmp/topos/build-*.tar.gz -C docs/topos --strip-components=1
+
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5

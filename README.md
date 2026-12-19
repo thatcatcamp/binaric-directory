@@ -39,9 +39,11 @@ binaric-directory/
 ├── docs/                                    # generated GitHub Pages output (gitignored)
 │   ├── .nojekyll
 │   ├── index.html / app.js / style.css
+│   ├── topos/                               # static Topos graph browser (CI-downloaded)
 │   └── v1/
 │       ├── index.json                       # compact search index
 │       ├── packages/<fp[0:2]>/<author_fp>/<name>.json   # sharded metadata + history
+│       ├── graphs/<author_fp>/<name>/<seq>.graph.json  # per-version compiler graph JSON
 │       └── log/
 │           ├── head.json                    # log cursor + per-chunk SHA-256 digests
 │           └── 000000.jsonl                 # immutable 100-line chunks
@@ -68,6 +70,10 @@ For each `sources/<author_fp>/<repo_slug>.json`, the crawler:
    **`.bnr` bundle** with `binaric pkg import-local --trust <author.bpub.json>` and
    `binaric bundle verify --require-signed`.
 5. Applies the source's optional `license_policy` and only then emits the record.
+6. Exports each verified bundle's compiler graph JSON into
+   `docs/v1/graphs/…`, so the portal can link every package to the bundled
+   [Topos](https://github.com/lpreimesberger/topos) graph browser (served from
+   `docs/topos/`).
 
 A source that fails any step is reported and (by default) fails the run. Records
 from other authors inside a shared catalog are ignored — the directory is keyed

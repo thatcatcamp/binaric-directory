@@ -69,6 +69,8 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-raised);
 }
 .chip.license { color: var(--accent); }
 .chip.fp { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.chip.view-link { color: var(--accent); text-decoration: none; }
+a.chip.view-link:hover { background: var(--accent-dim); color: #06281d; }
 
 .empty { text-align: center; color: var(--text-dim); padding: 48px 0; }
 
@@ -97,6 +99,12 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-raised);
 }
 .copy-btn { margin-top: 8px; background: var(--accent-dim); color: #06281d; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
 .copy-btn:hover { background: var(--accent); }
+.view-btn {
+  display: inline-block; margin: 8px 0 0 8px; padding: 8px 14px;
+  background: var(--bg-raised); border: 1px solid var(--accent-dim); border-radius: 8px;
+  color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.view-btn:hover { background: var(--accent-dim); color: #06281d; }
 .version-list { display: grid; gap: 8px; }
 .version-item { display: flex; align-items: center; gap: 10px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .version-item .seq { font-family: var(--mono); color: var(--accent); font-weight: 600; }

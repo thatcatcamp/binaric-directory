@@ -211,6 +211,11 @@ class Binaric:
             check=True,
         )
 
+    def graph_json(self, bundle_path: str) -> str:
+        """Export the compiler graph JSON for a verified bundle."""
+        proc = self.run("bundle", "inspect", bundle_path, "--graph-json", check=True)
+        return proc.stdout
+
 
 # ---------------------------------------------------------------------------
 # Validation
@@ -474,6 +479,7 @@ def _crawl_one_url(src, binaric, workdir, index_url, author_trust, catalog_trust
 
         binaric.verify_record_and_bundle(rec_path, bundle_path, author_trust)
         binaric.verify_bundle(bundle_path, author_trust)
+        graph_json = binaric.graph_json(bundle_path)
 
         verified.append({
             "author_fp": author_fp,
@@ -486,6 +492,7 @@ def _crawl_one_url(src, binaric, workdir, index_url, author_trust, catalog_trust
             "catalog_fp": src["catalog_fp"],
             "snapshot_hash": snapshot_hash,
             "mirror_url": index_url,
+            "graph_json": graph_json,
         })
 
     return {
@@ -543,6 +550,7 @@ def _package_index_entry(author_fp, name, versions, enrich):
         "catalog_slug": latest["catalog_slug"],
         "catalog_fp": latest["catalog_fp"],
         "snapshot_hash": latest["snapshot_hash"],
+        "graph_url": latest.get("graph_url"),
     }
 
 
@@ -722,6 +730,18 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
 
     index_packages = []
     for (author_fp, name), versions in packages.items():
+        # Export each version's compiler graph JSON into the site tree and
+        # record its site-root-relative URL for the viewer link.
+        for v in versions:
+            graph_json = v.get("graph_json")
+            if graph_json is None:
+                v["graph_url"] = None
+                continue
+            graph_rel = "v1/graphs/%s/%s/%s.graph.json" % (author_fp, name, v["seq"])
+            write_bytes(os.path.join(out_dir, *graph_rel.split("/")),
+                        graph_json.encode("utf-8"))
+            v["graph_url"] = graph_rel
+
         latest = versions[-1]
         enrich = enrichment_for(
             sources_meta.get((author_fp, latest["catalog_slug"]), {}), name
@@ -748,6 +768,7 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
                     "catalog_fp": v["catalog_fp"],
                     "snapshot_hash": v["snapshot_hash"],
                     "mirror_url": v["mirror_url"],
+                    "graph_url": v["graph_url"],
                 }
                 for v in versions
             ],

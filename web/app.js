@@ -85,6 +85,13 @@
     return q.split(/\s+/).every(function (tok) { return hay.indexOf(tok) !== -1; });
   }
 
+  function viewerUrl(pkg) {
+    if (!pkg.graph_url) return null;
+    // The viewer lives in the sibling topos/ directory; the graph URL is
+    // site-root-relative, so step up one level from the viewer page.
+    return "topos/index.html?graph=" + encodeURIComponent("../" + pkg.graph_url);
+  }
+
   function cardHtml(pkg) {
     var chips = [];
     chips.push('<span class="chip license">' + esc(pkg.license || "?") + "</span>");
@@ -93,6 +100,9 @@
     var roots = Object.keys(pkg.roots || {});
     chips.push('<span class="chip">' + esc(roots.length ? roots.join(", ") : "(no roots)") + "</span>");
     chips.push('<span class="chip fp" title="' + esc(pkg.author_fp) + '">' + esc(fpShort(pkg.author_fp)) + "</span>");
+    if (viewerUrl(pkg)) {
+      chips.push('<a class="chip view-link" href="' + esc(viewerUrl(pkg)) + '" target="_blank" rel="noopener" title="Open graph in Topos">view ▸</a>');
+    }
     return (
       '<article class="card" data-author="' + esc(pkg.author_fp) + '" data-name="' + esc(pkg.name) + '">' +
         '<div class="card-head">' +
@@ -168,6 +178,9 @@
       "<h3>Install</h3>" +
       '<div class="install">' + esc(installCommand(pkg)) + "</div>" +
       '<button class="copy-btn" id="copy-btn">Copy command</button>' +
+      (viewerUrl(pkg)
+        ? '<a class="view-btn" href="' + esc(viewerUrl(pkg)) + '" target="_blank" rel="noopener">View graph in Topos</a>'
+        : "") +
       "<h3>Root signatures</h3>" + rootSigHtml(pkg.roots) +
       '<h3 id="versions-heading">Version history</h3>' +
       '<div class="version-list" id="version-list">Loading…</div>';
@@ -213,6 +226,7 @@
       render();
     });
     resultsEl.addEventListener("click", function (ev) {
+      if (ev.target.closest(".view-link")) return; // let the viewer link navigate
       var card = ev.target.closest(".card");
       if (!card) return;
       openDetails(card.getAttribute("data-author"), card.getAttribute("data-name"));
