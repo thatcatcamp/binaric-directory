@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-uuid",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-uuid/",
+  "description": "128-bit identifier codecs: UUID v4/v7, canonical parse/format, ULID, and Crockford Base32.",
+  "homepage": "https://github.com/lpreimesberger/binaric-uuid",
+  "keywords": ["uuid", "ulid", "crockford", "base32", "identifier", "codec"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-uuid": {
+      "description": "UUID v4, UUID v7, canonical UUID parse/format, ULID, and Crockford Base32 over 128-bit big-endian bytes.",
+      "keywords": ["uuid", "uuid-v4", "uuid-v7", "ulid", "crockford", "base32"]
+    }
+  }
+}
