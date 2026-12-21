@@ -54,6 +54,12 @@ PUBKEY_FORMAT = "binaric-pubkey-v1"
 RECORD_FORMAT = "binaric-pkg-record/1"
 SNAPSHOT_FORMAT = "binaric-pkg-snapshot/1"
 CATALOG_HEAD_FORMAT = "binaric-pkg-head/1"
+CELLS_FORMAT = "binaric-directory-cells/1"
+DIRECTORY_BASE_URL = "https://thatcatcamp.github.io/binaric-directory/"
+CELLS_TSV_COLUMNS = [
+    "package", "cell", "signature", "effects", "license",
+    "mirror_url", "catalog_key_url", "author_key_url", "summary",
+]
 
 # 64 lowercase hex chars (SHA-256 fingerprint / bundle id / snapshot hash).
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -527,6 +533,191 @@ def enrichment_for(meta: dict, name: str) -> dict:
     return base
 
 
+def _dedupe_sorted(values) -> list[str]:
+    """Return a sorted, de-duplicated list of strings."""
+    return sorted({str(v) for v in (values or [])})
+
+
+def _format_cell_signature(args, results) -> str:
+    return "(%s) -> (%s)" % (", ".join(args or []), ", ".join(results or []))
+
+
+def _cell_entries_for_package(author_fp, name, latest, enrich) -> list[dict]:
+    """Build one Canon row per exported root of a package's latest version."""
+    record = latest["record"]
+    roots = record.get("root_signatures") or {}
+    author_key_url = "v1/keys/%s/author.bpub.json" % author_fp
+    catalog_slug = latest["catalog_slug"]
+    catalog_key_url = "v1/keys/%s/%s.catalog.bpub.json" % (author_fp, catalog_slug)
+    kw = list(enrich.get("keywords") or [])
+    entries = []
+    for cell in sorted(roots):
+        sig = roots.get(cell) or {}
+        args = list(sig.get("args") or [])
+        results = list(sig.get("results") or [])
+        effects = _dedupe_sorted(sig.get("derived_effects") or [])
+        entry_caps = _dedupe_sorted(sig.get("entry_caps") or [])
+        entries.append({
+            "cell": cell,
+            "package": name,
+            "seq": latest["seq"],
+            "author_fp": author_fp,
+            "bundle_id": latest["bundle_id"],
+            "license": record.get("license"),
+            "summary": record.get("summary") or "",
+            "keywords": kw,
+            "args": args,
+            "results": results,
+            "signature": _format_cell_signature(args, results),
+            "effects": effects,
+            "is_pure": len(effects) == 0,
+            "entry_caps": entry_caps,
+            "mirror_url": latest["mirror_url"],
+            "catalog_slug": catalog_slug,
+            "catalog_fp": latest["catalog_fp"],
+            "author_key_url": author_key_url,
+            "catalog_key_url": catalog_key_url,
+            "graph_url": latest.get("graph_url"),
+        })
+    return entries
+
+
+def _tsv_escape(value) -> str:
+    text = "" if value is None else str(value)
+    return (text.replace("\\", "\\\\")
+                .replace("\t", "\\t")
+                .replace("\r", "\\r")
+                .replace("\n", "\\n"))
+
+
+def _cells_tsv(cells: list[dict]) -> str:
+    lines = ["\t".join(CELLS_TSV_COLUMNS)]
+    for c in cells:
+        effects = ",".join(c.get("effects") or []) if c.get("effects") else "pure"
+        row = [
+            c.get("package") or "",
+            c.get("cell") or "",
+            c.get("signature") or "",
+            effects,
+            c.get("license") or "",
+            c.get("mirror_url") or "",
+            c.get("catalog_key_url") or "",
+            c.get("author_key_url") or "",
+            _tsv_escape(c.get("summary")),
+        ]
+        lines.append("\t".join(row))
+    return "\n".join(lines) + "\n"
+
+
+def _llms_txt() -> str:
+    base = DIRECTORY_BASE_URL.rstrip("/")
+    return (
+        "# binaric-directory Canon\n\n"
+        "Verified Binaric packages and cell-level signatures. Trust anchors are "
+        "ML-DSA-87 public keys copied to `v1/keys/`.\n\n"
+        "## Endpoints\n"
+        "- `v1/cells.tsv` — fastest scan/grep: one line per cell.\n"
+        "- `v1/cells.json` — structured cells (args, results, effects, entry_caps, graph_url).\n"
+        "- `v1/canon.parquet` — typed ZSTD Parquet for DuckDB and agents.\n"
+        "- `v1/index.json` — package index and crawl verification report.\n"
+        "- `v1/keys/<author_fp>/...` — author and catalog ML-DSA-87 public keys.\n"
+        "- `llms.txt` — this discovery guide.\n\n"
+        "## DuckDB over HTTPS (zero server)\n"
+        "```sql\n"
+        "SELECT package, cell, signature, effects\n"
+        "FROM read_parquet('%s/v1/canon.parquet')\n"
+        "WHERE is_pure AND cell ILIKE '%%der%%';\n"
+        "```\n\n"
+        "## Verified install (3 steps)\n"
+        "```bash\n"
+        "curl -fsSL %s/<author_key_url> -o author.bpub.json\n"
+        "curl -fsSL %s/<catalog_key_url> -o catalog.bpub.json\n"
+        "binaric pkg get <package> --index <mirror_url> --trust author.bpub.json "
+        "--catalog-trust catalog.bpub.json --namespace <ns>\n"
+        "```\n\n"
+        "`<author_key_url>` / `<catalog_key_url>` are the site-relative fields in "
+        "`cells.json` / `cells.tsv` (e.g. `v1/keys/<author_fp>/author.bpub.json`). "
+        "Prefix `%s` as shown above.\n\n"
+        "## Call an imported cell\n"
+        "```sexpr\n"
+        "(call @<ns>/<cell> %%arg1 %%arg2)\n"
+        "```\n"
+    ) % (base, base, base, base)
+
+
+def _write_parquet(cells: list[dict], path: str, require_parquet: bool = False) -> bool:
+    """Write the Canon Parquet file via DuckDB when available."""
+    try:
+        import duckdb  # type: ignore
+    except ImportError:
+        if require_parquet:
+            raise CrawlError(
+                "DuckDB is required for --require-parquet but is not installed; "
+                "install it with: python3 -m pip install duckdb"
+            )
+        print(
+            "[notice] duckdb not installed; skipping %s "
+            "(install duckdb or pass --require-parquet in CI)" % path,
+            file=sys.stderr,
+        )
+        if os.path.exists(path):
+            os.remove(path)
+        return False
+
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    con = duckdb.connect()
+    try:
+        con.execute(
+            """CREATE TABLE canon (
+  cell VARCHAR,
+  package VARCHAR,
+  seq BIGINT,
+  author_fp VARCHAR,
+  bundle_id VARCHAR,
+  license VARCHAR,
+  summary VARCHAR,
+  keywords VARCHAR[],
+  args VARCHAR[],
+  results VARCHAR[],
+  signature VARCHAR,
+  effects VARCHAR[],
+  is_pure BOOLEAN,
+  entry_caps VARCHAR[],
+  mirror_url VARCHAR,
+  catalog_slug VARCHAR,
+  catalog_fp VARCHAR,
+  author_key_url VARCHAR,
+  catalog_key_url VARCHAR,
+  graph_url VARCHAR
+)"""
+        )
+        rows = [
+            (
+                c.get("cell"), c.get("package"), int(c.get("seq") or 0),
+                c.get("author_fp"), c.get("bundle_id"), c.get("license"),
+                c.get("summary"), c.get("keywords") or [],
+                c.get("args") or [], c.get("results") or [],
+                c.get("signature"), c.get("effects") or [],
+                bool(c.get("is_pure")), c.get("entry_caps") or [],
+                c.get("mirror_url"), c.get("catalog_slug"), c.get("catalog_fp"),
+                c.get("author_key_url"), c.get("catalog_key_url"),
+                c.get("graph_url"),
+            )
+            for c in cells
+        ]
+        if rows:
+            placeholders = ", ".join(["?"] * 20)
+            con.executemany("INSERT INTO canon VALUES (%s)" % placeholders, rows)
+        target = os.path.abspath(path).replace("'", "''")
+        con.execute(
+            "COPY (SELECT * FROM canon ORDER BY package, cell, author_fp) "
+            "TO '%s' (FORMAT PARQUET, COMPRESSION ZSTD)" % target
+        )
+    finally:
+        con.close()
+    return True
+
+
 def _package_index_entry(author_fp, name, versions, enrich):
     latest = versions[-1]  # versions sorted by seq
     record = latest["record"]
@@ -544,7 +735,7 @@ def _package_index_entry(author_fp, name, versions, enrich):
         "copyright": record.get("copyright", []),
         "roots": roots,
         "effects": record.get("effects", []),
-        "entry_caps": record.get("entry_caps", []),
+        "entry_caps": _dedupe_sorted(record.get("entry_caps", [])),
         "version_count": len(versions),
         "mirror_url": latest["mirror_url"],
         "catalog_slug": latest["catalog_slug"],
@@ -708,7 +899,8 @@ def _write_chunk(log_dir: str, fname: str, entries: list[dict]) -> None:
 # ---------------------------------------------------------------------------
 
 def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
-               crawl_report: dict, generated_at: str) -> dict:
+               crawl_report: dict, generated_at: str,
+               require_parquet: bool = False) -> dict:
     """Generate the complete ``docs/`` tree and return the index object."""
     # Dedup by (author_fp, name, seq), keeping the first (deterministic) source.
     deduped: dict[tuple, dict] = {}
@@ -723,11 +915,24 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
     for key in packages:
         packages[key].sort(key=lambda r: r["seq"])
 
-    # Source metadata lookup for enrichment.
+    # Source metadata lookup for enrichment and copying committed trust keys.
+    sources = discover_sources(repo_root)
     sources_meta = {}
-    for src in discover_sources(repo_root):
+    for src in sources:
         sources_meta[(src["author_fp"], src["repo_slug"])] = src["meta"]
+        author_key_dst = os.path.join(
+            out_dir, "v1", "keys", src["author_fp"], "author.bpub.json"
+        )
+        catalog_key_dst = os.path.join(
+            out_dir, "v1", "keys", src["author_fp"],
+            src["repo_slug"] + ".catalog.bpub.json",
+        )
+        with open(src["author_pubkey_path"], "rb") as f:
+            write_bytes(author_key_dst, f.read())
+        with open(src["catalog_pubkey_path"], "rb") as f:
+            write_bytes(catalog_key_dst, f.read())
 
+    cells: list[dict] = []
     index_packages = []
     for (author_fp, name), versions in packages.items():
         # Export each version's compiler graph JSON into the site tree and
@@ -749,6 +954,7 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
         index_packages.append(_package_index_entry(
             author_fp, name, versions, enrich
         ))
+        cells.extend(_cell_entries_for_package(author_fp, name, latest, enrich))
 
         shard = {
             "format": PACKAGE_FORMAT,
@@ -779,6 +985,27 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
         write_json(shard_path, shard)
 
     index_packages.sort(key=lambda p: (p["author_fp"], p["name"]))
+
+    cells.sort(key=lambda c: (c["package"], c["cell"], c["author_fp"]))
+    cells_doc = {
+        "format": CELLS_FORMAT,
+        "generated_at": generated_at,
+        "cell_count": len(cells),
+        "cells": cells,
+    }
+    write_json(os.path.join(out_dir, "v1", "cells.json"), cells_doc)
+    write_bytes(
+        os.path.join(out_dir, "v1", "cells.tsv"),
+        _cells_tsv(cells).encode("utf-8"),
+    )
+    _write_parquet(
+        cells, os.path.join(out_dir, "v1", "canon.parquet"),
+        require_parquet=require_parquet,
+    )
+    write_bytes(
+        os.path.join(out_dir, "llms.txt"),
+        _llms_txt().encode("utf-8"),
+    )
 
     index = {
         "format": INDEX_FORMAT,
@@ -813,8 +1040,16 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
 
 def crawl(repo_root: str, out_dir: str | None, binaric: Binaric,
           ignore_errors: bool = False, check_only: bool = False,
-          verbose: bool = False) -> int:
+          verbose: bool = False, require_parquet: bool = False) -> int:
     """Run the full crawl. Returns a process exit code."""
+    if require_parquet:
+        try:
+            import duckdb  # noqa: F401  # type: ignore
+        except ImportError as exc:
+            raise CrawlError(
+                "DuckDB is required for --require-parquet but is not installed; "
+                "install it with: python3 -m pip install duckdb"
+            ) from exc
     generated_at = now_iso()
     sources = discover_sources(repo_root)
 
@@ -862,7 +1097,10 @@ def crawl(repo_root: str, out_dir: str | None, binaric: Binaric,
     report["catalogs"] = catalogs
 
     if not check_only and out_dir is not None:
-        index = build_docs(repo_root, out_dir, verified_records, report, generated_at)
+        index = build_docs(
+            repo_root, out_dir, verified_records, report, generated_at,
+            require_parquet=require_parquet,
+        )
         if verbose:
             print(
                 "[done] wrote %d packages to %s" % (index.get("package_count", 0), out_dir),
@@ -886,6 +1124,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="verify only; do not write docs/")
     parser.add_argument("--ignore-errors", action="store_true",
                         help="continue past failed sources and exit 0")
+    parser.add_argument("--require-parquet", action="store_true",
+                        help="fail if DuckDB is unavailable so canon.parquet is emitted")
     parser.add_argument("--verbose", "-v", action="store_true")
     args = parser.parse_args(argv)
 
@@ -902,7 +1142,8 @@ def main(argv: list[str] | None = None) -> int:
         return crawl(repo_root, out_dir, binaric,
                      ignore_errors=args.ignore_errors,
                      check_only=args.check,
-                     verbose=args.verbose)
+                     verbose=args.verbose,
+                     require_parquet=args.require_parquet)
     except CrawlError as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 1

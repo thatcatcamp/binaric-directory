@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Verified directory and web search portal for Binaric packages." />
+  <meta name="description" content="Verified cell-level Canon and web search portal for Binaric packages." />
   <title>binaric-directory</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -15,28 +15,54 @@
         <h1>binaric<span class="dim">-directory</span></h1>
       </div>
       <p class="tagline">
-        A verified, incremental-mirror-friendly directory of signed Binaric packages.
-        Every entry below passed ML-DSA-87 signature and <code>.bnr</code> bundle verification.
+        A verified, cell-level searchable Canon of signed Binaric packages.
+        Every cell below comes from a package that passed ML-DSA-87 signature and
+        <code>.bnr</code> bundle verification.
       </p>
     </div>
   </header>
 
   <main class="wrap">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Directory view">
+      <button class="tab active" data-tab="cells" role="tab" aria-selected="true">
+        Cells (<span id="cells-count">0</span>)
+      </button>
+      <button class="tab" data-tab="packages" role="tab" aria-selected="false">
+        Packages (<span id="packages-count">0</span>)
+      </button>
+    </nav>
+
     <section class="toolbar" id="toolbar">
       <input
         id="search"
         type="search"
-        placeholder="Search packages, authors, roots, licenses…"
+        placeholder="Search cells, packages, signatures… (try pure, in:bytes, effect:crypto)"
         autocomplete="off"
         spellcheck="false"
-        aria-label="Search packages"
+        aria-label="Search cells and packages"
       />
-      <label class="filter">
-        <input id="filter-io" type="checkbox" />
-        <span>only effectful</span>
-      </label>
       <span class="count" id="count" aria-live="polite"></span>
     </section>
+
+    <section class="filter-row" aria-label="Filters">
+      <div class="segmented" id="effect-mode" role="group" aria-label="Effect mode">
+        <button type="button" class="seg-btn active" data-mode="all">All</button>
+        <button type="button" class="seg-btn" data-mode="pure">Pure only</button>
+        <button type="button" class="seg-btn" data-mode="effectful">Effectful</button>
+      </div>
+      <label class="license-filter">
+        <span class="sr-only">License</span>
+        <select id="license-filter" aria-label="Filter by license">
+          <option value="">All licenses</option>
+        </select>
+      </label>
+      <div class="effect-pills" id="effect-pills" aria-label="Effect filters"></div>
+    </section>
+
+    <div class="search-hint" id="search-hint">
+      Try: <code>base64 pure</code> · <code>der in:bytes</code> ·
+      <code>effect:crypto</code> · <code>out:bool,bytes</code>
+    </div>
 
     <section id="status" class="status" hidden></section>
 
@@ -49,11 +75,18 @@
       public keys, not in any mirror. Rebuild with
       <code>python3 scripts/crawl.py</code>.
     </p>
+    <p class="footer-links">
+      <a href="llms.txt">llms.txt</a> ·
+      <a href="v1/cells.tsv">v1/cells.tsv</a> ·
+      <a href="v1/cells.json">v1/cells.json</a> ·
+      <a href="v1/canon.parquet">v1/canon.parquet</a> ·
+      <a href="v1/index.json">v1/index.json</a>
+    </p>
   </footer>
 
   <div id="modal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Package details">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Details">
       <button class="modal-close" data-close aria-label="Close">&times;</button>
       <div id="modal-body" class="modal-body"></div>
     </div>

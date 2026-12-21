@@ -25,6 +25,11 @@ CATALOG_FP = "31fd25d15eea224d4555822bf1ba92bb29f17f10f9cc017130b5f6226e7aec2a"
 MIRROR_URL = "file://" + os.path.join(FIXTURES, "mirror")
 
 HAVE_BINARIC = shutil.which("binaric") is not None
+try:
+    import duckdb as _duckdb  # noqa: F401
+    HAVE_DUCKDB = True
+except ImportError:
+    HAVE_DUCKDB = False
 
 
 def fake_pubkey(seed_hex: str) -> dict:
@@ -278,6 +283,179 @@ class IndexGenerationTests(unittest.TestCase):
 
             self.assertTrue(os.path.isfile(os.path.join(out, ".nojekyll")))
             self.assertTrue(os.path.isfile(os.path.join(out, "v1", "log", "head.json")))
+
+
+class CanonArtifactTests(unittest.TestCase):
+    def _build_fixture(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        repo = os.path.join(tmp, "repo")
+        out = os.path.join(tmp, "docs")
+
+        author = fake_pubkey("aa")
+        fp = author["pubkey_sha256"]
+        cat = fake_pubkey("bb")
+        author_dir = os.path.join(repo, "sources", fp)
+        os.makedirs(author_dir)
+        with open(os.path.join(author_dir, "author.bpub.json"), "w") as f:
+            json.dump(author, f)
+        with open(os.path.join(author_dir, "lib.catalog.bpub.json"), "w") as f:
+            json.dump(cat, f)
+        with open(os.path.join(author_dir, "lib.json"), "w") as f:
+            json.dump({
+                "schema_version": 1, "repo_slug": "lib", "author_fp": fp,
+                "index_url": "https://example.com/mirror",
+                "description": "Demo library", "keywords": ["demo", "math"],
+            }, f)
+
+        r1 = make_record(fp, "lib", 1, catalog_slug="lib")
+        r1["record"]["summary"] = "Line1\twith tab\nnewline"
+        r1["record"]["entry_caps"] = ["key:hmac_sha256", "args", "key:hmac_sha256"]
+        r1["record"]["effects"] = ["io", "crypto", "io"]
+        r1["record"]["root_signatures"] = {
+            "z_cell": {
+                "args": ["bytes", "i64"],
+                "results": ["bool", "bytes"],
+                "declared_effects": ["crypto", "clock"],
+                "derived_effects": ["crypto", "clock", "crypto"],
+                "entry_caps": ["key:hmac_sha256", "key:hmac_sha256"],
+            },
+            "a_pure": {
+                "args": ["str"],
+                "results": ["bool"],
+                "declared_effects": [],
+                "derived_effects": [],
+                "entry_caps": [],
+            },
+        }
+        r2 = make_record(fp, "other", 2, catalog_slug="lib")
+        r2["record"]["summary"] = "Other package"
+        r2["record"]["entry_caps"] = ["args", "args"]
+        r2["record"]["effects"] = ["io"]
+        r2["record"]["root_signatures"] = {
+            "b_cell": {
+                "args": ["i64"],
+                "results": ["i64"],
+                "declared_effects": ["io"],
+                "derived_effects": ["io"],
+                "entry_caps": ["args", "args"],
+            },
+        }
+        report = {"sources_checked": 1, "sources_verified": 1,
+                  "sources_failed": [], "records_verified": 2}
+        index = crawl.build_docs(repo, out, [r1, r2], report, "T")
+        return repo, out, fp, index
+
+    def test_cells_keys_tsv_llms(self):
+        repo, out, fp, index = self._build_fixture()
+
+        # Trust anchors copied verbatim into v1/keys/.
+        for name, src_name in [
+            ("author.bpub.json", "author.bpub.json"),
+            ("lib.catalog.bpub.json", "lib.catalog.bpub.json"),
+        ]:
+            with open(os.path.join(repo, "sources", fp, src_name), "rb") as f:
+                expected = f.read()
+            with open(os.path.join(out, "v1", "keys", fp, name), "rb") as f:
+                self.assertEqual(f.read(), expected)
+
+        cells_doc = crawl.read_json(os.path.join(out, "v1", "cells.json"))
+        self.assertEqual(cells_doc["format"], "binaric-directory-cells/1")
+        self.assertEqual(cells_doc["cell_count"], 3)
+        cells = cells_doc["cells"]
+        self.assertEqual(
+            [(c["package"], c["cell"]) for c in cells],
+            [("lib", "a_pure"), ("lib", "z_cell"), ("other", "b_cell")],
+        )
+        pure = cells[0]
+        self.assertEqual(pure["signature"], "(str) -> (bool)")
+        self.assertTrue(pure["is_pure"])
+        self.assertEqual(pure["effects"], [])
+        self.assertEqual(pure["entry_caps"], [])
+        self.assertEqual(pure["author_key_url"], "v1/keys/%s/author.bpub.json" % fp)
+        self.assertEqual(pure["catalog_key_url"], "v1/keys/%s/lib.catalog.bpub.json" % fp)
+        self.assertEqual(pure["keywords"], ["demo", "math"])
+
+        z = cells[1]
+        self.assertEqual(z["signature"], "(bytes, i64) -> (bool, bytes)")
+        self.assertFalse(z["is_pure"])
+        self.assertEqual(z["effects"], ["clock", "crypto"])
+        self.assertEqual(z["entry_caps"], ["key:hmac_sha256"])
+
+        lib = next(p for p in index["packages"] if p["name"] == "lib")
+        self.assertEqual(lib["entry_caps"], ["args", "key:hmac_sha256"])
+
+        with open(os.path.join(out, "v1", "cells.tsv"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines[0], "\t".join(crawl.CELLS_TSV_COLUMNS))
+        self.assertEqual(lines[0], (
+            "package\tcell\tsignature\teffects\tlicense\tmirror_url\t"
+            "catalog_key_url\tauthor_key_url\tsummary"
+        ))
+        self.assertEqual(len(lines), 4)
+        rows = [line.split("\t") for line in lines[1:]]
+        self.assertTrue(all(len(row) == 9 for row in rows))
+        self.assertEqual(rows[0][0], "lib")
+        self.assertEqual(rows[0][1], "a_pure")
+        self.assertEqual(rows[0][3], "pure")
+        self.assertEqual(rows[0][8], "Line1\\twith tab\\nnewline")
+        self.assertEqual(rows[1][3], "clock,crypto")
+        self.assertEqual(rows[2][3], "io")
+
+        with open(os.path.join(out, "llms.txt"), "rb") as f:
+            llms_bytes = f.read()
+        self.assertLessEqual(len(llms_bytes), 2048)
+        llms = llms_bytes.decode("utf-8")
+        for needle in (
+            "v1/cells.tsv", "v1/cells.json", "v1/canon.parquet", "v1/index.json",
+            "v1/keys/", "read_parquet('https://thatcatcamp.github.io/binaric-directory/v1/canon.parquet')",
+            "curl -fsSL", "binaric pkg get", "--namespace <ns>", "(call @<ns>/<cell>",
+        ):
+            self.assertIn(needle, llms)
+
+    @unittest.skipUnless(HAVE_DUCKDB, "duckdb not installed")
+    def test_canon_parquet_schema_and_rows(self):
+        import duckdb
+        _repo, out, _fp, _index = self._build_fixture()
+        path = os.path.join(out, "v1", "canon.parquet")
+        self.assertTrue(os.path.isfile(path))
+        qpath = path.replace("'", "''")
+        con = duckdb.connect()
+        try:
+            described = con.execute(
+                "DESCRIBE SELECT * FROM read_parquet('%s')" % qpath
+            ).fetchall()
+            types = {row[0]: row[1] for row in described}
+            expected = {
+                "cell": "VARCHAR", "package": "VARCHAR", "seq": "BIGINT",
+                "author_fp": "VARCHAR", "bundle_id": "VARCHAR",
+                "license": "VARCHAR", "summary": "VARCHAR",
+                "keywords": "VARCHAR[]", "args": "VARCHAR[]",
+                "results": "VARCHAR[]", "signature": "VARCHAR",
+                "effects": "VARCHAR[]", "is_pure": "BOOLEAN",
+                "entry_caps": "VARCHAR[]", "mirror_url": "VARCHAR",
+                "catalog_slug": "VARCHAR", "catalog_fp": "VARCHAR",
+                "author_key_url": "VARCHAR", "catalog_key_url": "VARCHAR",
+                "graph_url": "VARCHAR",
+            }
+            for col, typ in expected.items():
+                self.assertEqual(types.get(col), typ, col)
+            count = con.execute(
+                "SELECT COUNT(*) FROM read_parquet('%s')" % qpath
+            ).fetchone()[0]
+            self.assertEqual(count, 3)
+            pure_cells = con.execute(
+                "SELECT cell FROM read_parquet('%s') WHERE is_pure ORDER BY cell" % qpath
+            ).fetchall()
+            self.assertEqual([r[0] for r in pure_cells], ["a_pure"])
+            z = con.execute(
+                "SELECT effects, entry_caps, args FROM read_parquet('%s') WHERE cell = 'z_cell'" % qpath
+            ).fetchone()
+            self.assertEqual(z[0], ["clock", "crypto"])
+            self.assertEqual(z[1], ["key:hmac_sha256"])
+            self.assertEqual(z[2], ["bytes", "i64"])
+        finally:
+            con.close()
 
 
 @unittest.skipUnless(HAVE_BINARIC, "binaric CLI not installed")

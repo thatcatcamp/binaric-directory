@@ -1,8 +1,8 @@
 # binaric-directory
 
-A **verified, static, incremental-mirror-friendly directory and web search
-portal** for [Binaric](https://example.invalid/binaric) packages, served from
-GitHub Pages.
+A **verified, cell-level searchable Canon and incremental-mirror-friendly
+directory** for [Binaric](https://example.invalid/binaric) packages, served
+from GitHub Pages for humans, DuckDB users, and AI agents.
 
 There is **no single giant registry JSON** that contributors edit. Every package
 source lives in its own small file under [`sources/`](sources/), and a
@@ -39,9 +39,15 @@ binaric-directory/
 ├── docs/                                    # generated GitHub Pages output (gitignored)
 │   ├── .nojekyll
 │   ├── index.html / app.js / style.css
+│   ├── llms.txt                             # <2 KB agent discovery guide
 │   ├── topos/                               # static Topos graph browser (CI-downloaded)
 │   └── v1/
-│       ├── index.json                       # compact search index
+│       ├── index.json                       # compact package search index
+│       ├── cells.json                       # one entry per exported root/cell
+│       ├── cells.tsv                        # 1-line-per-cell scan/grep table
+│       ├── canon.parquet                    # typed ZSTD Parquet (via DuckDB)
+│       ├── keys/<author_fp>/author.bpub.json
+│       ├── keys/<author_fp>/<catalog_slug>.catalog.bpub.json
 │       ├── packages/<fp[0:2]>/<author_fp>/<name>.json   # sharded metadata + history
 │       ├── graphs/<author_fp>/<name>/<seq>.graph.json  # per-version compiler graph JSON
 │       └── log/
@@ -79,6 +85,31 @@ A source that fails any step is reported and (by default) fails the run. Records
 from other authors inside a shared catalog are ignored — the directory is keyed
 by author.
 
+## Cell-level Canon & DuckDB
+
+Alongside the package index, every crawl emits cell (exported root) level
+artifacts for the latest verified version of each package:
+
+- `v1/cells.json` (`format: "binaric-directory-cells/1"`) — structured cells
+  with signature, args/results, effects, `entry_caps`, install key URLs, and
+  graph link.
+- `v1/cells.tsv` — compact header + one line per cell, ideal for `curl | grep`
+  or agent scanning.
+- `v1/canon.parquet` — ZSTD-compressed Parquet with typed columns
+  (`VARCHAR`, `BIGINT`, `BOOLEAN`, `VARCHAR[]`), written with DuckDB.
+- `v1/keys/<author_fp>/…` — the exact committed ML-DSA-87 author and catalog
+  public keys copied from `sources/`, so consumers can verify directly from the
+  directory.
+- `llms.txt` — discovery guide at the site root for AI agents.
+
+Query the Canon directly over HTTPS with zero server setup:
+
+```sql
+SELECT package, cell, signature, effects
+FROM read_parquet('https://thatcatcamp.github.io/binaric-directory/v1/canon.parquet')
+WHERE is_pure AND cell ILIKE '%der%';
+```
+
 ## Local usage
 
 Requirements: Python 3.9+ and the `binaric` CLI on `PATH`. Run
@@ -95,9 +126,16 @@ python3 scripts/crawl.py --check
 # Continue past a broken source and still publish the verified ones
 python3 scripts/crawl.py --ignore-errors
 
+# Require DuckDB to emit docs/v1/canon.parquet (CI build uses this)
+python3 scripts/crawl.py --require-parquet
+
 # Run the test suite (offline fixture; end-to-end tests need the binaric CLI)
 python3 -m unittest discover -s tests -v
 ```
+
+The crawler core stays stdlib-only. DuckDB is optional locally: without it,
+`crawl.py` still succeeds with a notice and writes every artifact except
+`v1/canon.parquet`; `--require-parquet` makes a missing DuckDB a hard error.
 
 Reproducible output is supported via the standard `SOURCE_DATE_EPOCH`
 environment variable (timestamps become deterministic).

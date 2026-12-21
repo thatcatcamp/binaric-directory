@@ -29,6 +29,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install DuckDB
+        run: python3 -m pip install duckdb
+
       - name: Install binaric CLI
         run: sh scripts/install-binaric.sh
         env:
@@ -57,6 +60,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install DuckDB
+        run: python3 -m pip install duckdb
+
       - name: Install binaric CLI
         run: sh scripts/install-binaric.sh
         env:
@@ -67,7 +73,19 @@ jobs:
       - name: Crawl, verify, and generate docs/
         # Continue past a single flaky mirror; failures are recorded in the
         # generated index and surfaced on the portal.
-        run: python3 scripts/crawl.py --ignore-errors --verbose
+        run: python3 scripts/crawl.py --ignore-errors --require-parquet --verbose
+
+      - name: Smoke-check canon.parquet
+        run: |
+          python3 - <<'PY'
+          import duckdb
+          con = duckdb.connect()
+          rows = con.execute(
+              "SELECT COUNT(*) FROM read_parquet('docs/v1/canon.parquet')"
+          ).fetchone()[0]
+          assert rows > 0, "docs/v1/canon.parquet has no rows"
+          print(f"canon.parquet ok: {rows} cells")
+          PY
 
       - name: Add Topos viewer
         # The portal links each package to the Topos graph browser; serve a
