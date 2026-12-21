@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-log",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-log/",
+  "description": "Structured JSONL and logfmt logging with ISO-8601 UTC timestamps and effect-gated emitters.",
+  "homepage": "https://github.com/lpreimesberger/binaric-log",
+  "keywords": ["log", "logging", "jsonl", "logfmt", "structured-logging", "emit", "timestamp"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-log-pure": {
+      "description": "Pure JSONL/logfmt line formatting, key-value quoting, level names, and UTC timestamp formatting.",
+      "keywords": ["pure", "jsonl", "logfmt", "logging", "timestamp", "format"]
+    },
+    "binaric-log-io": {
+      "description": "Effectful JSONL and logfmt emitters over stdout and clock with minimum-level gating.",
+      "keywords": ["io", "clock", "emit", "jsonl", "logfmt", "stdout"]
+    }
+  }
+}
