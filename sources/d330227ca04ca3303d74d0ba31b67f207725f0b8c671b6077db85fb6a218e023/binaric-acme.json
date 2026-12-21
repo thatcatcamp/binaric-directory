@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-acme",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-acme/",
+  "description": "RFC 8555 ACME v2 building blocks: canonical P-384 JWKs, ES384 JWS, http-01 key auth, and ACME payloads.",
+  "homepage": "https://github.com/lpreimesberger/binaric-acme",
+  "keywords": ["acme", "rfc8555", "jws", "jwk", "es384", "p384", "http-01", "certificate"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-acme-pure": {
+      "description": "Pure ACME v2 JWK encoding, JWS protected/flattened JSON builders, http-01 key authorization, and newAccount/newOrder/finalize payloads.",
+      "keywords": ["pure", "acme", "jwk", "jws", "http-01", "payload", "rfc8555"]
+    },
+    "binaric-acme-crypto": {
+      "description": "Crypto-effect ACME ES384 JWS signing with sealed keys and RFC 7638 JWK SHA-256 thumbprints.",
+      "keywords": ["crypto", "acme", "es384", "jws", "thumbprint", "p384"]
+    }
+  }
+}
