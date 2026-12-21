@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-path-glob",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-path-glob/",
+  "description": "Pure POSIX lexical path helpers and path-aware glob matching.",
+  "homepage": "https://github.com/lpreimesberger/binaric-path-glob",
+  "keywords": ["path", "glob", "posix", "filesystem", "match", "pattern"],
+  "license_policy": { "allow": ["MIT"], "deny": [] }
+}
