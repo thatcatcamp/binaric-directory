@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-der",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-der/",
+  "description": "Pure ASN.1 DER and PEM primitives: TLV, lengths, integers, OIDs, ECDSA signatures, and PEM armor.",
+  "homepage": "https://github.com/lpreimesberger/binaric-der",
+  "keywords": ["der", "pem", "asn1", "x509", "ecdsa", "tlv", "oid", "base64"],
+  "license_policy": { "allow": ["MIT"], "deny": [] }
+}
