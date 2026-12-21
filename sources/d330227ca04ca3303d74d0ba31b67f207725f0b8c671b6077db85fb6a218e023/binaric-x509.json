@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-x509",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-x509/",
+  "description": "ACME/Let's Encrypt P-384 CSR creation and X.509 certificate validity, SAN, and PEM primitives.",
+  "homepage": "https://github.com/lpreimesberger/binaric-x509",
+  "keywords": ["x509", "acme", "letsencrypt", "csr", "p384", "certificate", "der", "pem"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-x509-pure": {
+      "description": "Pure X.509 certificate validity/SAN parsing, PEM first-cert extraction, renewal checks, and P-384 CSR TBS/assembly.",
+      "keywords": ["pure", "x509", "certificate", "san", "pem", "csr", "p384"]
+    },
+    "binaric-x509-crypto": {
+      "description": "P-384 PKCS#10 CSR creation with host-sealed ECDSA signing for ACME/Let's Encrypt.",
+      "keywords": ["crypto", "csr", "p384", "ecdsa", "acme", "letsencrypt"]
+    }
+  }
+}
