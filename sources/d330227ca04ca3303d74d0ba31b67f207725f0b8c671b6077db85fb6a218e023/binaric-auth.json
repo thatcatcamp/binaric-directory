@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-auth",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-auth/",
+  "description": "Web authentication primitives: strict Base64url, HTTP Authorization parsing, and JWT HS256/EdDSA.",
+  "homepage": "https://github.com/lpreimesberger/binaric-auth",
+  "keywords": ["auth", "jwt", "base64url", "bearer", "basic", "http", "hs256", "eddsa"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-auth-pure": {
+      "description": "Pure, effect-free Base64url, Bearer/Basic header parsing, JWT splitting, and exp/nbf time validation.",
+      "keywords": ["pure", "base64url", "bearer", "basic", "jwt", "auth"]
+    },
+    "binaric-auth-crypto": {
+      "description": "Crypto-effect JWT signing and verification with HS256 and EdDSA.",
+      "keywords": ["crypto", "jwt", "hs256", "eddsa", "signing", "verification"]
+    }
+  }
+}
