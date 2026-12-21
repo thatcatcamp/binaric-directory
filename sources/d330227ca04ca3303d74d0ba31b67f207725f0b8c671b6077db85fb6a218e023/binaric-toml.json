@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-toml",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-toml/",
+  "description": "Pure strict TOML v1.0 subset reader with validated typed getters for strings, ints, bools, and flat arrays.",
+  "homepage": "https://github.com/lpreimesberger/binaric-toml",
+  "keywords": ["toml", "parser", "config", "reader", "validation", "getters"],
+  "license_policy": { "allow": ["MIT"], "deny": [] }
+}
