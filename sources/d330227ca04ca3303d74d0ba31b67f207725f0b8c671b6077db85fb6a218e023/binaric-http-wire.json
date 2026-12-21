@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-http-wire",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-http-wire/",
+  "description": "HTTP/1.1 framing (pure) and a bounded HTTP/HTTPS client over plain TCP and TLS 1.3.",
+  "homepage": "https://github.com/lpreimesberger/binaric-http-wire",
+  "keywords": ["http", "http/1.1", "client", "tls", "chunked", "gzip", "wire"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-http-wire-pure": {
+      "description": "Pure, effect-free HTTP/1.1 request/response parsing, formatting, and chunked decoding.",
+      "keywords": ["pure", "http", "parser", "chunked", "http/1.1"]
+    },
+    "binaric-http-client": {
+      "description": "Bounded HTTP/1.1 client over plain TCP and TLS 1.3 with timeouts and response size limits.",
+      "keywords": ["client", "http", "tls", "net", "gzip", "bounded"]
+    }
+  }
+}
