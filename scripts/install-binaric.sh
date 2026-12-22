@@ -6,7 +6,9 @@
 #   2. If BINARIC_INSTALL_URL is set, fetch and run that install script.
 #   3. If BINARIC_INSTALL_PIP is set, `pip install` that specifier.
 #   4. Otherwise, download the prebuilt GitHub release binary for this host.
-#      By default it resolves the NEWEST release (including pre-releases).
+#      By default it resolves the NEWEST release by publish time (including
+#      pre-releases; the GitHub API's default created_at order can put a newer
+#      release behind an older one).
 #      - BINARIC_REPO    (default: lpreimesberger/Binaric)
 #      - BINARIC_RELEASE (optional: pin to a specific tag, e.g. 0.1+4)
 #
@@ -34,13 +36,15 @@ detect_target() {
 }
 
 api_releases() {
-  # Print the newest release JSON (including pre-releases) for $1.
+  # Print recent release JSON (including pre-releases) for $1. Callers must
+  # sort by published_at: GitHub's default order is created_at, which can rank
+  # a newly published release behind an older one.
   repo="$1"
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-      "https://api.github.com/repos/${repo}/releases?per_page=1"
+      "https://api.github.com/repos/${repo}/releases?per_page=100"
   else
-    curl -fsSL "https://api.github.com/repos/${repo}/releases?per_page=1"
+    curl -fsSL "https://api.github.com/repos/${repo}/releases?per_page=100"
   fi
 }
 
@@ -57,7 +61,9 @@ install_from_release() {
     url="$(api_releases "$repo" | python3 -c '
 import json, sys
 want = sys.argv[1]
-for rel in json.load(sys.stdin):
+rels = [r for r in json.load(sys.stdin) if not r.get("draft")]
+rels.sort(key=lambda r: (r.get("published_at") or r.get("created_at") or "", r.get("tag_name") or ""), reverse=True)
+for rel in rels:
     for a in rel.get("assets", []):
         if a.get("name") == want:
             print(a["browser_download_url"])
