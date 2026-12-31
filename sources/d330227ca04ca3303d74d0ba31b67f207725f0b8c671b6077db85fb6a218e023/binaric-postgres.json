@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "repo_slug": "binaric-postgres",
+  "author_fp": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023",
+  "index_url": "https://lpreimesberger.github.io/binaric-postgres/",
+  "description": "PostgreSQL v3 client in pure Binaric: TLS, SCRAM-SHA-256 and parameterized queries, no libpq.",
+  "homepage": "https://github.com/lpreimesberger/binaric-postgres",
+  "keywords": ["postgres", "postgresql", "sql", "database", "client", "tls", "scram"],
+  "license_policy": { "allow": ["MIT"], "deny": [] },
+  "packages": {
+    "binaric-postgres": {
+      "description": "PostgreSQL client: connect over TLS with SCRAM-SHA-256 and run parameterized queries.",
+      "keywords": ["postgres", "sql", "database", "client", "net", "tls"]
+    },
+    "binaric-postgres-crypto": {
+      "description": "SCRAM-SHA-256 client, HMAC-SHA-256 with caller-supplied keys, PBKDF2 and strict Base64.",
+      "keywords": ["scram", "hmac", "pbkdf2", "base64", "crypto"]
+    },
+    "binaric-postgres-wire": {
+      "description": "Pure PostgreSQL v3 wire protocol encoders and bounds-checked decoders.",
+      "keywords": ["pure", "postgres", "wire", "protocol", "parser"]
+    }
+  }
+}
