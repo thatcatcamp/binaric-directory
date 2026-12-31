@@ -63,6 +63,8 @@ CELLS_TSV_COLUMNS = [
 
 # 64 lowercase hex chars (SHA-256 fingerprint / bundle id / snapshot hash).
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+# Contiguous zero-padded chunk filenames inside v1/log/.
+CHUNK_FILE_RE = re.compile(r"^[0-9]{6}\.jsonl$")
 # Package / repo slugs.
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -546,6 +548,7 @@ def _cell_entries_for_package(author_fp, name, latest, enrich) -> list[dict]:
     """Build one Canon row per exported root of a package's latest version."""
     record = latest["record"]
     roots = record.get("root_signatures") or {}
+    root_hashes = record.get("root_hashes") or {}
     author_key_url = "v1/keys/%s/author.bpub.json" % author_fp
     catalog_slug = latest["catalog_slug"]
     catalog_key_url = "v1/keys/%s/%s.catalog.bpub.json" % (author_fp, catalog_slug)
@@ -557,12 +560,15 @@ def _cell_entries_for_package(author_fp, name, latest, enrich) -> list[dict]:
         results = list(sig.get("results") or [])
         effects = _dedupe_sorted(sig.get("derived_effects") or [])
         entry_caps = _dedupe_sorted(sig.get("entry_caps") or [])
+        raw_hash = root_hashes.get(cell)
+        core_hash = raw_hash if isinstance(raw_hash, str) and HEX64_RE.fullmatch(raw_hash) else None
         entries.append({
             "cell": cell,
             "package": name,
             "seq": latest["seq"],
             "author_fp": author_fp,
             "bundle_id": latest["bundle_id"],
+            "core_hash": core_hash,
             "license": record.get("license"),
             "summary": record.get("summary") or "",
             "keywords": kw,
@@ -674,6 +680,7 @@ def _write_parquet(cells: list[dict], path: str, require_parquet: bool = False) 
   seq BIGINT,
   author_fp VARCHAR,
   bundle_id VARCHAR,
+  core_hash VARCHAR,
   license VARCHAR,
   summary VARCHAR,
   keywords VARCHAR[],
@@ -694,7 +701,8 @@ def _write_parquet(cells: list[dict], path: str, require_parquet: bool = False) 
         rows = [
             (
                 c.get("cell"), c.get("package"), int(c.get("seq") or 0),
-                c.get("author_fp"), c.get("bundle_id"), c.get("license"),
+                c.get("author_fp"), c.get("bundle_id"), c.get("core_hash"),
+                c.get("license"),
                 c.get("summary"), c.get("keywords") or [],
                 c.get("args") or [], c.get("results") or [],
                 c.get("signature"), c.get("effects") or [],
@@ -706,7 +714,7 @@ def _write_parquet(cells: list[dict], path: str, require_parquet: bool = False) 
             for c in cells
         ]
         if rows:
-            placeholders = ", ".join(["?"] * 20)
+            placeholders = ", ".join(["?"] * 21)
             con.executemany("INSERT INTO canon VALUES (%s)" % placeholders, rows)
         target = os.path.abspath(path).replace("'", "''")
         con.execute(
@@ -749,27 +757,193 @@ def _package_index_entry(author_fp, name, versions, enrich):
 # Append-only chunked log
 # ---------------------------------------------------------------------------
 
+def _normalize_prior_log_url(prior_log: str) -> str:
+    raw = prior_log.strip()
+    if raw.startswith(("https://", "http://", "file://")):
+        return raw.rstrip("/")
+    return to_file_url(os.path.abspath(raw)).rstrip("/")
+
+
+def _validate_log_head(head) -> list[dict]:
+    if not isinstance(head, dict):
+        raise CrawlError("prior log head.json must be a JSON object")
+    if head.get("format") != LOG_HEAD_FORMAT:
+        raise CrawlError("unexpected log head format %r (expected %r)" % (head.get("format"), LOG_HEAD_FORMAT))
+    if head.get("chunk_size") != CHUNK_SIZE:
+        raise CrawlError("unexpected log chunk_size %r (expected %d)" % (head.get("chunk_size"), CHUNK_SIZE))
+    chunks = head.get("chunks")
+    if not isinstance(chunks, list):
+        raise CrawlError("log head.json chunks must be a list")
+    for idx, chunk in enumerate(chunks):
+        if not isinstance(chunk, dict):
+            raise CrawlError("log chunk metadata at index %d must be an object" % idx)
+        fname = chunk.get("file")
+        expected_name = _chunk_file_name(idx)
+        if not isinstance(fname, str) or not CHUNK_FILE_RE.fullmatch(fname) or fname != expected_name:
+            raise CrawlError("invalid log chunk filename %r at index %d (expected %r)" % (fname, idx, expected_name))
+        sha = chunk.get("sha256")
+        if not isinstance(sha, str) or not HEX64_RE.fullmatch(sha):
+            raise CrawlError("log chunk %s has invalid sha256 %r" % (fname, sha))
+        lines = chunk.get("lines")
+        if isinstance(lines, bool) or not isinstance(lines, int) or lines < 1:
+            raise CrawlError("log chunk %s has invalid line count %r" % (fname, lines))
+        sealed = chunk.get("sealed")
+        if not isinstance(sealed, bool):
+            raise CrawlError("log chunk %s has invalid sealed flag %r" % (fname, sealed))
+        is_last = idx == len(chunks) - 1
+        if not is_last and (not sealed or lines != CHUNK_SIZE):
+            raise CrawlError("non-final log chunk %s must be sealed with %d lines" % (fname, CHUNK_SIZE))
+        if sealed and lines != CHUNK_SIZE:
+            raise CrawlError("sealed log chunk %s must have %d lines (got %d)" % (fname, CHUNK_SIZE, lines))
+        if not sealed and lines >= CHUNK_SIZE:
+            raise CrawlError("unsealed log chunk %s must have fewer than %d lines (got %d)" % (fname, CHUNK_SIZE, lines))
+    return chunks
+
+
+def _parse_and_verify_chunk(fname: str, raw: bytes, chunk: dict, start_seq: int) -> list[dict]:
+    actual_sha = sha256_bytes(raw)
+    if actual_sha != chunk["sha256"]:
+        raise CrawlError(
+            "log chunk %s sha256 mismatch: expected %s, got %s" % (fname, chunk["sha256"], actual_sha)
+        )
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CrawlError("log chunk %s is not valid UTF-8: %s" % (fname, exc)) from exc
+    entries = []
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise CrawlError("log chunk %s line %d invalid JSON: %s" % (fname, line_no, exc)) from exc
+        if not isinstance(obj, dict):
+            raise CrawlError("log chunk %s line %d must be a JSON object" % (fname, line_no))
+        expected_seq = start_seq + len(entries)
+        if obj.get("log_seq") != expected_seq:
+            raise CrawlError(
+                "log chunk %s line %d has log_seq %r (expected %d)"
+                % (fname, line_no, obj.get("log_seq"), expected_seq)
+            )
+        for field in ("author_fp", "name", "seq"):
+            if field not in obj:
+                raise CrawlError("log chunk %s line %d missing %r" % (fname, line_no, field))
+        entries.append(obj)
+    if len(entries) != chunk["lines"]:
+        raise CrawlError(
+            "log chunk %s line count mismatch: expected %d, got %d"
+            % (fname, chunk["lines"], len(entries))
+        )
+    return entries
+
+
+def restore_prior_log(prior_log: str, log_dir: str, verbose: bool = False) -> bool:
+    """Fetch and verify a prior ``v1/log`` tree into ``log_dir``.
+
+    Returns ``False`` only when ``head.json`` does not exist yet (404 / missing
+    file bootstrap). Any corruption, schema mismatch, or other fetch error
+    raises ``CrawlError`` rather than silently resetting the append-only log.
+    """
+    origin = _normalize_prior_log_url(prior_log)
+    head_url = join_url(origin, "head.json")
+    try:
+        head_raw = fetch_bytes(head_url)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            if verbose:
+                print("[notice] prior log not found at %s (404); starting fresh" % head_url, file=sys.stderr)
+            return False
+        raise CrawlError("failed to fetch prior log head %s: HTTP %d" % (head_url, exc.code)) from exc
+    except FileNotFoundError:
+        if verbose:
+            print("[notice] prior log not found at %s; starting fresh" % head_url, file=sys.stderr)
+        return False
+    except Exception as exc:
+        raise CrawlError("failed to fetch prior log head %s: %s" % (head_url, exc)) from exc
+
+    try:
+        head = json.loads(head_raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CrawlError("invalid prior log head JSON from %s: %s" % (head_url, exc)) from exc
+
+    chunks = _validate_log_head(head)
+    stage_dir = tempfile.mkdtemp(prefix="bnr-log-restore-")
+    try:
+        total_lines = 0
+        for chunk in chunks:
+            fname = chunk["file"]
+            chunk_url = join_url(origin, fname)
+            try:
+                raw = fetch_bytes(chunk_url)
+            except Exception as exc:
+                raise CrawlError("failed to fetch prior log chunk %s: %s" % (chunk_url, exc)) from exc
+            entries = _parse_and_verify_chunk(fname, raw, chunk, total_lines)
+            total_lines += len(entries)
+            write_bytes(os.path.join(stage_dir, fname), raw)
+
+        if head.get("total_records") != total_lines:
+            raise CrawlError(
+                "prior log total_records mismatch: expected %r, got %d"
+                % (head.get("total_records"), total_lines)
+            )
+        write_bytes(os.path.join(stage_dir, "head.json"), head_raw)
+
+        os.makedirs(log_dir, exist_ok=True)
+        for chunk in chunks:
+            fname = chunk["file"]
+            shutil.copy2(os.path.join(stage_dir, fname), os.path.join(log_dir, fname))
+        shutil.copy2(os.path.join(stage_dir, "head.json"), os.path.join(log_dir, "head.json"))
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+    if verbose:
+        print(
+            "[ok]   restored prior log (%d records, %d chunk(s)) from %s"
+            % (total_lines, len(chunks), origin),
+            file=sys.stderr,
+        )
+    return True
+
+
 def _load_existing_log(log_dir: str):
-    """Return (head_dict, list_of_chunk_files, list_of_lines, set_of_keys)."""
+    """Return (head, sealed_chunk_metas, tail_lines, total_lines, set_of_keys)."""
     head_path = os.path.join(log_dir, "head.json")
     if not os.path.isfile(head_path):
-        return None, [], [], set()
-    head = read_json(head_path)
-    chunks = head.get("chunks", [])
-    lines = []
+        return None, [], [], 0, set()
+    try:
+        head = read_json(head_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CrawlError("invalid existing log head %s: %s" % (head_path, exc)) from exc
+
+    chunks = _validate_log_head(head)
+    sealed_chunks = []
+    tail_lines = []
+    total_lines = 0
     keys = set()
-    for c in chunks:
-        cpath = os.path.join(log_dir, c["file"])
-        if os.path.isfile(cpath):
-            with open(cpath, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    obj = json.loads(line)
-                    lines.append(obj)
-                    keys.add((obj["author_fp"], obj["name"], obj["seq"]))
-    return head, [c["file"] for c in chunks], lines, keys
+    for idx, chunk in enumerate(chunks):
+        fname = chunk["file"]
+        cpath = os.path.join(log_dir, fname)
+        if not os.path.isfile(cpath):
+            raise CrawlError("existing log chunk %s is missing from %s" % (fname, log_dir))
+        with open(cpath, "rb") as f:
+            raw = f.read()
+        entries = _parse_and_verify_chunk(fname, raw, chunk, total_lines)
+        total_lines += len(entries)
+        for obj in entries:
+            keys.add((obj["author_fp"], obj["name"], obj["seq"]))
+        if idx == len(chunks) - 1 and not chunk["sealed"]:
+            tail_lines = entries
+        else:
+            sealed_chunks.append(dict(chunk))
+
+    if head.get("total_records") != total_lines:
+        raise CrawlError(
+            "existing log total_records mismatch: expected %r, got %d"
+            % (head.get("total_records"), total_lines)
+        )
+    return head, sealed_chunks, tail_lines, total_lines, keys
 
 
 def _chunk_file_name(index: int) -> str:
@@ -779,11 +953,11 @@ def _chunk_file_name(index: int) -> str:
 def build_log(log_dir: str, records: list[dict], generated_at: str) -> dict:
     """Append new records to the chunked log, preserving immutable chunks.
 
-    Sealed (100-line) chunks are never rewritten; only the final, unsealed tail
-    chunk may be extended. Returns the new ``head.json`` object and writes the
-    affected chunk files.
+    Sealed (100-line) chunks are never rewritten on disk; only the final,
+    unsealed tail chunk may be extended (or a new chunk created after a sealed
+    last chunk). Returns the new ``head.json`` object.
     """
-    head, existing_files, existing_lines, existing_keys = _load_existing_log(log_dir)
+    head, sealed_chunks, tail_lines, existing_total, existing_keys = _load_existing_log(log_dir)
 
     new_records = []
     seen_keys = set(existing_keys)
@@ -810,79 +984,55 @@ def build_log(log_dir: str, records: list[dict], generated_at: str) -> dict:
             head["generated_at"] = generated_at
         write_json(os.path.join(log_dir, "head.json"), head)
         return head
-    else:
-        # Reconstruct the tail chunk (the only one allowed to grow).
-        sealed_chunks = []
-        tail_lines = []
-        for i, fname in enumerate(existing_files):
-            cpath = os.path.join(log_dir, fname)
-            with open(cpath, "r", encoding="utf-8") as f:
-                data = [json.loads(ln) for ln in f if ln.strip()]
-            if i == len(existing_files) - 1 and len(data) < CHUNK_SIZE:
-                tail_lines = data
-            else:
-                sealed_chunks.append((fname, data))
 
-        log_seq = len(existing_lines)
-        queue = list(tail_lines)
-        for rec in new_records:
-            entry = {
-                "format": LOG_LINE_FORMAT,
-                "log_seq": log_seq,
-                "author_fp": rec["author_fp"],
-                "name": rec["name"],
-                "seq": rec["seq"],
-                "bundle_id": rec["bundle_id"],
-                "bundle_sha256": rec["bundle_sha256"],
-                "catalog_slug": rec["catalog_slug"],
-                "catalog_fp": rec["catalog_fp"],
-                "snapshot_hash": rec["snapshot_hash"],
-                "mirror_url": rec["mirror_url"],
-                "ingested_at": generated_at,
-                "record": rec["record"],
-            }
-            log_seq += 1
-            queue.append(entry)
-
-        # Write out chunks from the queue: sealed chunks first, then re-slice tail.
-        chunk_infos = []
-        next_index = 0
-        for fname, data in sealed_chunks:
-            _write_chunk(log_dir, fname, data)
-            chunk_infos.append({
-                "file": fname, "lines": len(data),
-                "sha256": sha256_file(os.path.join(log_dir, fname)),
-                "sealed": True,
-            })
-            next_index = int(fname[:6]) + 1
-
-        # (Re-)slice the queue into 100-line chunks starting at next_index.
-        chunks = []
-        i = 0
-        idx = next_index
-        while i < len(queue):
-            part = queue[i:i + CHUNK_SIZE]
-            fname = _chunk_file_name(idx)
-            _write_chunk(log_dir, fname, part)
-            sealed = len(part) == CHUNK_SIZE
-            chunks.append({
-                "file": fname, "lines": len(part),
-                "sha256": sha256_file(os.path.join(log_dir, fname)),
-                "sealed": sealed,
-            })
-            i += CHUNK_SIZE
-            idx += 1
-        chunk_infos.extend(chunks)
-
-        total = sum(c["lines"] for c in chunk_infos)
-        head = {
-            "format": LOG_HEAD_FORMAT,
-            "chunk_size": CHUNK_SIZE,
-            "generated_at": generated_at,
-            "total_records": total,
-            "chunks": chunk_infos,
+    log_seq = existing_total
+    queue = list(tail_lines)
+    for rec in new_records:
+        entry = {
+            "format": LOG_LINE_FORMAT,
+            "log_seq": log_seq,
+            "author_fp": rec["author_fp"],
+            "name": rec["name"],
+            "seq": rec["seq"],
+            "bundle_id": rec["bundle_id"],
+            "bundle_sha256": rec["bundle_sha256"],
+            "catalog_slug": rec["catalog_slug"],
+            "catalog_fp": rec["catalog_fp"],
+            "snapshot_hash": rec["snapshot_hash"],
+            "mirror_url": rec["mirror_url"],
+            "ingested_at": generated_at,
+            "record": rec["record"],
         }
+        log_seq += 1
+        queue.append(entry)
 
+    # Keep already-sealed chunks completely untouched on disk.
+    chunk_infos = list(sealed_chunks)
+    next_index = len(sealed_chunks)
+
+    i = 0
+    idx = next_index
+    while i < len(queue):
+        part = queue[i:i + CHUNK_SIZE]
+        fname = _chunk_file_name(idx)
+        _write_chunk(log_dir, fname, part)
+        sealed = len(part) == CHUNK_SIZE
+        chunk_infos.append({
+            "file": fname, "lines": len(part),
+            "sha256": sha256_file(os.path.join(log_dir, fname)),
+            "sealed": sealed,
+        })
+        i += CHUNK_SIZE
+        idx += 1
+
+    total = sum(c["lines"] for c in chunk_infos)
+    head = {
+        "format": LOG_HEAD_FORMAT,
+        "chunk_size": CHUNK_SIZE,
+        "generated_at": generated_at,
+        "total_records": total,
+        "chunks": chunk_infos,
+    }
     write_json(os.path.join(log_dir, "head.json"), head)
     return head
 
@@ -1040,7 +1190,8 @@ def build_docs(repo_root: str, out_dir: str, verified_records: list[dict],
 
 def crawl(repo_root: str, out_dir: str | None, binaric: Binaric,
           ignore_errors: bool = False, check_only: bool = False,
-          verbose: bool = False, require_parquet: bool = False) -> int:
+          verbose: bool = False, require_parquet: bool = False,
+          prior_log: str | None = None) -> int:
     """Run the full crawl. Returns a process exit code."""
     if require_parquet:
         try:
@@ -1097,6 +1248,10 @@ def crawl(repo_root: str, out_dir: str | None, binaric: Binaric,
     report["catalogs"] = catalogs
 
     if not check_only and out_dir is not None:
+        if prior_log:
+            log_dir = os.path.join(out_dir, "v1", "log")
+            if not os.path.isfile(os.path.join(log_dir, "head.json")):
+                restore_prior_log(prior_log, log_dir, verbose=verbose)
         index = build_docs(
             repo_root, out_dir, verified_records, report, generated_at,
             require_parquet=require_parquet,
@@ -1126,6 +1281,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="continue past failed sources and exit 0")
     parser.add_argument("--require-parquet", action="store_true",
                         help="fail if DuckDB is unavailable so canon.parquet is emitted")
+    parser.add_argument("--prior-log", default=None,
+                        help="restore and verify an existing v1/log URL or directory before appending")
     parser.add_argument("--verbose", "-v", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1143,7 +1300,8 @@ def main(argv: list[str] | None = None) -> int:
                      ignore_errors=args.ignore_errors,
                      check_only=args.check,
                      verbose=args.verbose,
-                     require_parquet=args.require_parquet)
+                     require_parquet=args.require_parquet,
+                     prior_log=args.prior_log)
     except CrawlError as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 1
